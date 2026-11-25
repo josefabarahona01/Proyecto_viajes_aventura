@@ -1,0 +1,15 @@
+digraph A { rankdir=TB; fontname="Helvetica"; node [fontname="Helvetica", fontsize=10, shape=box, style="rounded,filled"]; edge [fontname="Helvetica", fontsize=9];
+ subgraph cluster_p { label="Presentación"; style="rounded,filled"; fillcolor="#e8f5e9"; color="#2e7d32";
+  menu [label="DestinationMenu\n(cli.py)\ninput / print", fillcolor=white]; demo [label="run_demo\n(demo.py)", fillcolor=white]; }
+ subgraph cluster_s { label="Servicio / Negocio"; style="rounded,filled"; fillcolor="#e8eefc"; color="#2f4b7c";
+  ds [label="DestinationService\nregistrar · modificar · eliminar · listar\nreglas: ciudad existe, sin duplicados,\ndestino en uso no se elimina", fillcolor=white];
+  cs [label="CityService\nregistrar · listar", fillcolor=white]; }
+ subgraph cluster_d { label="Dominio"; style="rounded,filled"; fillcolor="#fff6dd"; color="#8a6d00";
+  dom [label="Destination · City\nvalidan nombre, largo, precio ≥ 0\n+ errores de la aplicación", fillcolor=white]; }
+ subgraph cluster_r { label="Persistencia"; style="rounded,filled"; fillcolor="#fde8e8"; color="#b71c1c";
+  dr [label="DestinationRepository\nCityRepository\n(todo el SQL)", fillcolor=white]; db [label="Database\nSQLite | MySQL\nconsultas parametrizadas, .env", fillcolor=white]; }
+ store [label="SQLite (archivo)\nMySQL (servidor)", shape=cylinder, fillcolor="#eeeeee"];
+ menu -> ds; menu -> cs; demo -> ds; demo -> cs; ds -> dr; cs -> dr; dr -> db; db -> store;
+ ds -> dom [style=dashed, label="usa"]; cs -> dom [style=dashed]; dr -> dom [style=dashed, label="construye"];
+ main [label="main.py / app.py\n(raíz de composición:\nune las capas)", fillcolor="#f3f3f3"]; main -> menu [style=dotted]; main -> ds [style=dotted]; main -> db [style=dotted];
+}

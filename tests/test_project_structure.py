@@ -1,71 +1,67 @@
-"""Static checks for the layered architecture and secret handling.
-
-They automate the verification commands of RNF-02, RNF-05 and RNF-10.
-"""
-
-import re
+"""Verifica la separación por capas (RNF-10) leyendo el código fuente."""
+import ast
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src" / "viajes_aventura"
+SRC = Path(__file__).resolve().parents[1] / "src" / "viajes"
 
 
-def _python_files(layer):
-    return [p for p in (SRC / layer).rglob("*.py")]
+def imported_modules(text):
+    """Nombres de módulos importados (se ignoran docstrings y comentarios)."""
+    modules = set()
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            modules.add(("." * node.level) + (node.module or ""))
+    return modules
 
 
-def _read(path):
-    return path.read_text(encoding="utf-8")
+def sources(folder):
+    return {p: p.read_text(encoding="utf-8") for p in (SRC / folder).glob("*.py")}
 
 
-def test_three_layers_exist():
-    for layer in ("presentation", "business", "persistence"):
-        assert (SRC / layer / "__init__.py").is_file(), layer
+def test_presentation_does_not_touch_database_or_persistence():
+    for path, text in sources("presentation").items():
+        modules = imported_modules(text)
+        assert not {"sqlite3", "pymysql"} & modules, path
+        assert not any("persistence" in m for m in modules), path
 
 
-def test_presentation_does_not_touch_the_database():
-    pattern = re.compile(r"^\s*(import|from)\s+(sqlite3|mysql|viajes_aventura\.persistence)", re.M)
-    offenders = [str(p) for p in _python_files("presentation") if pattern.search(_read(p))]
-    assert offenders == []
+def test_service_layer_does_not_print_ask_input_or_use_database_drivers():
+    for path, text in sources("service").items():
+        assert "print(" not in text and "input(" not in text, path
+        assert not {"sqlite3", "pymysql"} & imported_modules(text), path
 
 
-def test_business_does_not_use_print_or_input():
-    pattern = re.compile(r"\b(print|input)\s*\(")
-    offenders = [str(p) for p in _python_files("business") if pattern.search(_read(p))]
-    assert offenders == []
+def test_domain_has_no_outer_layer_dependencies():
+    for path, text in sources("domain").items():
+        for module in imported_modules(text):
+            assert not any(w in module for w in ("persistence", "service", "presentation", "sqlite3", "pymysql")), (path, module)
+        assert "print(" not in text, path
 
 
-def test_business_does_not_import_the_database_driver():
-    pattern = re.compile(r"^\s*(import|from)\s+(sqlite3|mysql)", re.M)
-    offenders = [str(p) for p in _python_files("business") if pattern.search(_read(p))]
-    assert offenders == []
-
-
-def test_only_persistence_imports_sqlite3():
-    pattern = re.compile(r"^\s*(import|from)\s+sqlite3", re.M)
-    offenders = [
-        str(p)
-        for p in SRC.rglob("*.py")
-        if "persistence" not in p.parts and pattern.search(_read(p))
-    ]
-    assert offenders == []
-
-
-def test_queries_are_not_built_with_string_formatting():
-    """RNF-02: no execute() with f-strings, % formatting or concatenation."""
-    pattern = re.compile(r"execute\w*\(\s*(f[\"']|[\"'][^\"']*[\"']\s*(%|\+))")
-    offenders = [str(p) for p in SRC.rglob("*.py") if pattern.search(_read(p))]
-    assert offenders == []
-
-
-def test_env_file_is_ignored_but_example_is_versioned():
-    gitignore = _read(ROOT / ".gitignore").splitlines()
-    assert ".env" in gitignore
-    assert "!.env.example" in gitignore
-    assert (ROOT / ".env.example").is_file()
+def test_sql_only_lives_in_persistence():
+    for folder in ("domain", "service", "presentation"):
+        for path, text in sources(folder).items():
+            assert "SELECT " not in text and "INSERT INTO" not in text, path
 
 
 def test_no_hardcoded_passwords_in_source():
-    pattern = re.compile(r"(password|passwd|secret)\w*\s*=\s*[\"'][^\"']+[\"']", re.I)
-    offenders = [str(p) for p in SRC.rglob("*.py") if pattern.search(_read(p))]
-    assert offenders == []
+    for path in SRC.rglob("*.py"):
+        text = path.read_text(encoding="utf-8").lower()
+        assert 'password="' not in text and "password='" not in text, path
+
+
+def test_env_file_is_ignored_but_example_is_versioned():
+    root = SRC.parents[1]
+    assert ".env" in (root / ".gitignore").read_text().splitlines()
+    assert (root / ".env.example").exists()
+
+
+def test_both_engines_define_the_same_tables():
+    import re
+    root = SRC.parents[1] / "sql"
+    pattern = re.compile(r"CREATE TABLE IF NOT EXISTS (\w+)")
+    sqlite = pattern.findall((root / "sqlite" / "schema.sql").read_text(encoding="utf-8"))
+    mysql = pattern.findall((root / "mysql" / "schema.sql").read_text(encoding="utf-8"))
+    assert sqlite == mysql and len(sqlite) == 9

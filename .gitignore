@@ -1,23 +1,6 @@
-# Secrets and local configuration (the real .env must never be versioned)
 .env
-.env.*
-!.env.example
-
-# Local databases
 data/
-*.db
-*.sqlite
-*.sqlite3
-
-# Python
+logs/
 __pycache__/
-*.py[cod]
-.venv/
-venv/
+*.pyc
 .pytest_cache/
-
-# Editors and operating system
-.idea/
-.vscode/
-.DS_Store
-Thumbs.db
